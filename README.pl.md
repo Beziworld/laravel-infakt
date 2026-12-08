@@ -1,7 +1,8 @@
 # Laravel inFakt
 
 Klient API v3 [inFakt](https://www.infakt.pl) dla Laravela: faktury (tworzone przez asynchroniczne zadania,
-opcjonalnie z wysyłką do KSeF), PDF, płatności, wysyłka e-mail i kontrahenci.
+opcjonalnie z wysyłką do KSeF), proformy i korekty, status, numer i XML KSeF, podpisane webhooki, PDF, płatności,
+wysyłka e-mail i kontrahenci.
 
 [English documentation](README.md)
 
@@ -43,7 +44,54 @@ Infakt::sendByEmail($faktura->uuid);
 Infakt::pdf($uuid);
 Infakt::markAsPaid($uuid, now());
 Infakt::invoices(['q[invoice_date_gteq]' => '2026-11-01']);
+Infakt::invoicesIssuedBetween(now()->startOfMonth(), now(), ['q[paid_date_null]' => true]);   // nieopłacone
+$faktura->paidPrice; $faktura->leftToPay; $faktura->paidDate;                        // stan płatności
 ```
+
+## Proformy i korekty
+
+```php
+use Beziworld\Infakt\Data\CorrectionRequest;
+
+$proforma = Infakt::createProforma($zadanie);    // rodzaj "proforma", nie trafia do KSeF
+
+$korekta = Infakt::createCorrection(new CorrectionRequest(
+    correctedInvoiceNumber: '1/10/2026',
+    lines: [[
+        new Service('Usługa', unitNetPrice: 10000),   // pozycja przed korektą
+        new Service('Usługa', unitNetPrice: 8000),    // pozycja po korekcie
+    ]],
+    reason: 'other',                                  // "mistake" (pomyłka) albo "other" (zwrot, rabat)
+    correctedInvoiceUuid: $faktura->uuid,
+), sendToKsef: true);
+```
+
+API inFakt nie ma operacji zamiany proformy na fakturę VAT; fakturę wystawia się przez `createInvoice()`.
+
+## KSeF
+
+```php
+Infakt::sendToKsef($uuid);            // wysyłka istniejącej faktury lub korekty, status "pending"
+Infakt::ksefStatus($uuid);            // pending, sent, success, error, cancelled; ksefNumber, description
+Infakt::ksefXml($uuid);               // XML FA zapisany w KSeF
+Infakt::ksefConnected();              // czy konto jest połączone z KSeF
+```
+
+Połączenie z KSeF konfiguruje się certyfikatem w aplikacji inFakt. API inFakt nie udostępnia UPO.
+
+## Webhooki
+
+Adres `https://twoja-aplikacja.pl/infakt/webhook` dodaje się w aplikacji inFakt (Ustawienia → Inne opcje →
+Webhooki) i weryfikuje przyciskiem **Weryfikuj**; trasa odsyła kod weryfikacyjny. Wygenerowany sekret zapisz w `.env`:
+
+```dotenv
+INFAKT_WEBHOOKS_ENABLED=true
+INFAKT_WEBHOOK_SECRET=sekret-z-infakt
+```
+
+Każde zdarzenie jest sprawdzane podpisem HMAC-SHA256 z nagłówka `X-Infakt-Signature`. Prawdziwe zdarzenia
+wywołują `WebhookReceived` oraz, zależnie od nazwy, `InvoicePaid`, `KsefInvoiceAccepted` lub `KsefInvoiceRejected`.
+inFakt ponawia niedostarczone zdarzenia z tym samym `uuid`, więc listenery muszą być idempotentne.
 
 ## Autor
 

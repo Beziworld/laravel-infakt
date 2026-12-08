@@ -10,7 +10,7 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
 
 /**
- * Registers the inFakt client.
+ * Registers the inFakt client and the webhook route.
  */
 final class InfaktServiceProvider extends ServiceProvider
 {
@@ -35,6 +35,10 @@ final class InfaktServiceProvider extends ServiceProvider
     {
         if ($this->app->runningInConsole()) {
             $this->publishes([__DIR__ . '/../config/infakt.php' => $this->app->configPath('infakt.php')], 'infakt-config');
+        }
+
+        if ((bool) $this->app->make(Config::class)->get('infakt.webhooks.enabled', false)) {
+            $this->loadRoutesFrom(__DIR__ . '/../routes/infakt.php');
         }
     }
 }

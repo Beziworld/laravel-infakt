@@ -36,4 +36,24 @@ return [
         'interval_ms' => (int) env('INFAKT_POLL_INTERVAL_MS', 500),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Webhooks
+    |--------------------------------------------------------------------------
+    |
+    | Route receiving inFakt webhook events. Add its URL in the inFakt
+    | application (Settings > Other options > Webhooks), verify it there and
+    | store the secret key generated for it in INFAKT_WEBHOOK_SECRET. Every
+    | event is verified with the HMAC-SHA256 signature of the raw body.
+    |
+    */
+
+    'webhooks' => [
+        'enabled' => (bool) env('INFAKT_WEBHOOKS_ENABLED', false),
+        'secret' => env('INFAKT_WEBHOOK_SECRET'),
+        'path' => env('INFAKT_WEBHOOK_PATH', 'infakt/webhook'),
+        'name' => 'infakt.webhook',
+        'middleware' => ['api'],
+    ],
+
 ];

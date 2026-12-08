@@ -19,5 +19,7 @@ abstract class TestCase extends Orchestra
         $app['config']->set('infakt.api_key', 'key-123');
         $app['config']->set('infakt.polling.interval_ms', 0);
         $app['config']->set('infakt.polling.attempts', 3);
+        $app['config']->set('infakt.webhooks.enabled', true);
+        $app['config']->set('infakt.webhooks.secret', 'whsec-test');
     }
 }

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Beziworld\Infakt;
 
+use Beziworld\Infakt\Data\CorrectionRequest;
 use Beziworld\Infakt\Data\Invoice;
 use Beziworld\Infakt\Data\InvoiceRequest;
+use Beziworld\Infakt\Data\KsefStatus;
 use Beziworld\Infakt\Data\Task;
 use Beziworld\Infakt\Exceptions\ApiException;
 use DateTimeInterface;
@@ -45,10 +47,56 @@ class InfaktClient
      */
     public function createInvoiceAsync(InvoiceRequest $request, bool $sendToKsef = false): Task
     {
-        return Task::fromArray($this->json($this->send('POST', 'async/invoices.json', body: [
-            'invoice' => $request->toArray(),
-            'send_to_ksef' => $sendToKsef,
-        ])));
+        return $this->startInvoiceTask($request->toArray(), $sendToKsef);
+    }
+
+    /**
+     * Creates a pro forma invoice and waits until inFakt has processed it. Pro forma invoices are never sent to KSeF.
+     *
+     * @throws ApiException When the task fails or is not finished within the polling limit.
+     */
+    public function createProforma(InvoiceRequest $request): Invoice
+    {
+        $task = $this->wait($this->startInvoiceTask(['kind' => 'proforma'] + $request->toArray(), false));
+
+        return $this->invoice($task->invoiceUuid ?? throw ApiException::taskFailed([], 'no invoice uuid in the finished task'));
+    }
+
+    /**
+     * Issues a corrective invoice; with $sendToKsef it is submitted to KSeF right after it is created.
+     */
+    public function createCorrection(CorrectionRequest $request, bool $sendToKsef = false): Invoice
+    {
+        return Invoice::fromArray($this->json($this->send(
+            'POST',
+            'corrective_invoices.json',
+            $sendToKsef ? ['send_to_ksef' => 'true'] : [],
+            ['corrective_invoice' => $request->toArray()],
+        )));
+    }
+
+    public function correction(string $uuid): Invoice
+    {
+        return Invoice::fromArray($this->json($this->send('GET', 'corrective_invoices/' . rawurlencode($uuid) . '.json')));
+    }
+
+    /**
+     * Corrective invoices, with the same filters as invoices().
+     *
+     * @param array<string, scalar> $filters
+     * @return array{items: list<Invoice>, total: int}
+     */
+    public function corrections(array $filters = [], int $offset = 0, int $limit = 25): array
+    {
+        return $this->page('corrective_invoices.json', $filters, $offset, $limit);
+    }
+
+    /**
+     * PDF of a corrective invoice.
+     */
+    public function correctionPdf(string $uuid, string $documentType = 'original', string $locale = 'pl'): string
+    {
+        return $this->send('GET', 'corrective_invoices/' . rawurlencode($uuid) . '/pdf.json', ['document_type' => $documentType, 'locale' => $locale])->body();
     }
 
     /**
@@ -65,20 +113,29 @@ class InfaktClient
     }
 
     /**
-     * Invoices (VAT; pro forma and corrections have separate endpoints).
+     * VAT and pro forma invoices (narrow with ['q[kind_eq]' => 'proforma']); corrective invoices are listed by corrections().
      *
      * @param array<string, scalar> $filters Ransack filters, e.g. ['q[invoice_date_gteq]' => '2026-11-01', 'q[status_eq]' => 'sent'].
      * @return array{items: list<Invoice>, total: int}
      */
     public function invoices(array $filters = [], int $offset = 0, int $limit = 25): array
     {
-        $payload = $this->json($this->send('GET', 'invoices.json', $filters + ['offset' => $offset, 'limit' => min(100, max(1, $limit))]));
-        $meta = is_array($payload['metainfo'] ?? null) ? $payload['metainfo'] : [];
+        return $this->page('invoices.json', $filters, $offset, $limit);
+    }
 
-        return [
-            'items' => array_values(array_map(Invoice::fromArray(...), array_filter(is_array($payload['entities'] ?? null) ? $payload['entities'] : [], is_array(...)))),
-            'total' => is_numeric($meta['total_count'] ?? null) ? (int) $meta['total_count'] : 0,
-        ];
+    /**
+     * Invoices issued between the two dates (inclusive), optionally narrowed with other filters,
+     * e.g. ['q[kind_eq]' => 'proforma'] or ['q[paid_date_null]' => true] for unpaid ones.
+     *
+     * @param array<string, scalar> $filters
+     * @return array{items: list<Invoice>, total: int}
+     */
+    public function invoicesIssuedBetween(DateTimeInterface $from, DateTimeInterface $to, array $filters = [], int $offset = 0, int $limit = 25): array
+    {
+        return $this->invoices([
+            'q[invoice_date_gteq]' => $from->format('Y-m-d'),
+            'q[invoice_date_lteq]' => $to->format('Y-m-d'),
+        ] + $filters, $offset, $limit);
     }
 
     public function deleteInvoice(string $uuid): void
@@ -137,6 +194,68 @@ class InfaktClient
     public function createClient(array $client): array
     {
         return $this->json($this->send('POST', 'clients.json', body: ['client' => $client]));
+    }
+
+    /**
+     * Queues the invoice for submission to KSeF; the result arrives later, see ksefStatus() or the webhook events.
+     * Works for VAT, advance, final and corrective invoices; pro forma invoices are not sent to KSeF.
+     */
+    public function sendToKsef(string $uuid): KsefStatus
+    {
+        return KsefStatus::fromArray($this->json($this->send('POST', 'ksef2/documents/' . rawurlencode($uuid) . '/send.json', body: [])));
+    }
+
+    /**
+     * Current KSeF submission state of the invoice, including the KSeF number once accepted.
+     */
+    public function ksefStatus(string $uuid): KsefStatus
+    {
+        return KsefStatus::fromArray($this->json($this->send('GET', 'ksef2/documents/' . rawurlencode($uuid) . '/status.json')));
+    }
+
+    /**
+     * Structured FA XML of the invoice: the copy stored in KSeF when the invoice has a KSeF number.
+     */
+    public function ksefXml(string $uuid): string
+    {
+        return $this->send('GET', 'ksef2/documents/' . rawurlencode($uuid) . '/download_xml.json')->body();
+    }
+
+    /**
+     * Whether the account is connected to KSeF (the connection itself is configured in the inFakt application).
+     */
+    public function ksefConnected(): bool
+    {
+        return ($this->json($this->send('GET', 'ksef2/integration.json'))['active'] ?? false) === true;
+    }
+
+    /**
+     * @param array<string, mixed> $invoice
+     */
+    private function startInvoiceTask(array $invoice, bool $sendToKsef): Task
+    {
+        // The API reads send_to_ksef of the asynchronous endpoint from the query string only.
+        return Task::fromArray($this->json($this->send(
+            'POST',
+            'async/invoices.json',
+            $sendToKsef ? ['send_to_ksef' => 'true'] : [],
+            ['invoice' => $invoice],
+        )));
+    }
+
+    /**
+     * @param array<string, scalar> $filters
+     * @return array{items: list<Invoice>, total: int}
+     */
+    private function page(string $path, array $filters, int $offset, int $limit): array
+    {
+        $payload = $this->json($this->send('GET', $path, $filters + ['offset' => $offset, 'limit' => min(100, max(1, $limit))]));
+        $meta = is_array($payload['metainfo'] ?? null) ? $payload['metainfo'] : [];
+
+        return [
+            'items' => array_values(array_map(Invoice::fromArray(...), array_filter(is_array($payload['entities'] ?? null) ? $payload['entities'] : [], is_array(...)))),
+            'total' => is_numeric($meta['total_count'] ?? null) ? (int) $meta['total_count'] : 0,
+        ];
     }
 
     /**

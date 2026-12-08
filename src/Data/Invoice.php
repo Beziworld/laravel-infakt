@@ -13,6 +13,10 @@ final readonly class Invoice
 {
     /**
      * @param array<array-key, mixed> $raw
+     * @param string|null $kind "vat", "proforma", "correction", ...
+     * @param int $paidPrice Amount already paid, in grosze.
+     * @param KsefStatus|null $ksef KSeF submission state, null when the invoice was never submitted.
+     * @param int|null $parentId Id of the corrected invoice, for corrective invoices.
      */
     public function __construct(
         public string $uuid,
@@ -29,6 +33,11 @@ final readonly class Invoice
         public ?string $clientCompanyName,
         public ?string $ksefNumber,
         public array $raw = [],
+        public ?string $kind = null,
+        public int $paidPrice = 0,
+        public ?CarbonImmutable $paidDate = null,
+        public ?KsefStatus $ksef = null,
+        public ?int $parentId = null,
     ) {}
 
     /**
@@ -53,13 +62,36 @@ final readonly class Invoice
             invoiceDate: $date('invoice_date'),
             paymentDate: $date('payment_date'),
             clientCompanyName: $string('client_company_name'),
-            ksefNumber: $string('ksef_number'),
+            ksefNumber: $string('ksef_number') ?? (is_array($data['ksef_data'] ?? null) && is_string($data['ksef_data']['ksef_number'] ?? null) ? $data['ksef_data']['ksef_number'] : null),
             raw: $data,
+            kind: $string('kind'),
+            paidPrice: $int('paid_price'),
+            paidDate: $date('paid_date'),
+            ksef: is_array($data['ksef_data'] ?? null) ? KsefStatus::fromArray($data['ksef_data']) : null,
+            parentId: is_numeric($data['parent_id'] ?? null) ? (int) $data['parent_id'] : null,
         );
     }
 
     public function isPaid(): bool
     {
         return $this->status === 'paid';
+    }
+
+    public function isProforma(): bool
+    {
+        return $this->kind === 'proforma';
+    }
+
+    public function isCorrection(): bool
+    {
+        return $this->kind === 'correction';
+    }
+
+    /**
+     * KSeF accepted the invoice and assigned its number.
+     */
+    public function isInKsef(): bool
+    {
+        return $this->ksefNumber !== null && ($this->ksef === null || $this->ksef->isAccepted());
     }
 }

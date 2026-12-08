@@ -30,7 +30,7 @@ function invoiceRequest(): InvoiceRequest
 
 it('creates an invoice and waits for the task', function (): void {
     Http::fake([
-        INFAKT . '/async/invoices.json' => Http::response(['invoice_task_reference_number' => 'ref-1', 'processing_code' => 100], 201),
+        INFAKT . '/async/invoices.json*' => Http::response(['invoice_task_reference_number' => 'ref-1', 'processing_code' => 100], 201),
         INFAKT . '/async/invoices/status/ref-1.json' => Http::sequence()
             ->push(['processing_code' => 140, 'processing_description' => 'processing'])
             ->push(['processing_code' => 201, 'invoice_uuid' => 'uuid-1']),
@@ -49,7 +49,8 @@ it('creates an invoice and waits for the task', function (): void {
         ->and($invoice->isPaid())->toBeFalse();
 
     Http::assertSent(fn(Request $request): bool => $request->hasHeader('X-inFakt-ApiKey', 'key-123')
-        && ($request['send_to_ksef'] ?? null) === true
+        && str_ends_with($request->url(), '/async/invoices.json?send_to_ksef=true')
+        && ! array_key_exists('send_to_ksef', $request->data())
         && ($request['invoice'] ?? null) === [
             'client_business_activity_kind' => 'other_business',
             'client_company_name' => 'ACME Sp. z o.o.',
