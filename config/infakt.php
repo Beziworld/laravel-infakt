@@ -38,6 +38,32 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Retries and logging
+    |--------------------------------------------------------------------------
+    |
+    | Connection errors, HTTP 429 and 5xx responses of read-only requests
+    | (documents, PDF and XML downloads, task and KSeF status checks) are
+    | retried with an exponential delay (attempts is the total number of
+    | tries, 1 disables retrying). Creating documents, sending e-mails,
+    | marking as paid and submitting to KSeF are never retried, because the
+    | API has no idempotency key and a repeat could duplicate them.
+    |
+    | Set a log channel to record the method, URL, status and duration of
+    | every request. Bodies, headers and the API key are never logged.
+    |
+    */
+
+    'retry' => [
+        'attempts' => (int) env('INFAKT_RETRY_ATTEMPTS', 3),
+        'sleep' => (int) env('INFAKT_RETRY_SLEEP', 200),
+    ],
+
+    'log' => [
+        'channel' => env('INFAKT_LOG_CHANNEL'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Webhooks
     |--------------------------------------------------------------------------
     |

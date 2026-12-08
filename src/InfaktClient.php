@@ -10,10 +10,12 @@ use Beziworld\Infakt\Data\InvoiceRequest;
 use Beziworld\Infakt\Data\KsefStatus;
 use Beziworld\Infakt\Data\Task;
 use Beziworld\Infakt\Exceptions\ApiException;
+use Beziworld\Infakt\Support\HttpLogger;
 use DateTimeInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Response;
+use Psr\Log\LoggerInterface;
 
 /**
  * Client of the inFakt API v3.
@@ -23,6 +25,7 @@ class InfaktClient
     public function __construct(
         private readonly HttpFactory $http,
         private readonly InfaktConfig $config,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     public function config(): InfaktConfig
@@ -291,15 +294,26 @@ class InfaktClient
             $options['json'] = $body === [] ? new \stdClass() : $body;
         }
 
+        $request = $this->http
+            ->createPendingRequest()
+            ->baseUrl($this->config->apiUrl() . '/')
+            ->withHeaders(['X-inFakt-ApiKey' => $this->config->apiKey])
+            ->acceptJson()
+            ->timeout($this->config->timeout)
+            ->withUserAgent('beziworld-laravel-infakt/1.0');
+
+        if ($this->logger !== null) {
+            $request->withMiddleware(HttpLogger::middleware($this->logger, 'inFakt'));
+        }
+
+        // Only reads are repeated: the API has no idempotency key, so a repeated POST could create a second
+        // document, send a second e-mail or queue a second KSeF submission, and DELETE is not retried either.
+        if ($method === 'GET') {
+            $request = $this->config->retryPolicy()->apply($request);
+        }
+
         try {
-            $response = $this->http
-                ->createPendingRequest()
-                ->baseUrl($this->config->apiUrl() . '/')
-                ->withHeaders(['X-inFakt-ApiKey' => $this->config->apiKey])
-                ->acceptJson()
-                ->timeout($this->config->timeout)
-                ->withUserAgent('beziworld-laravel-infakt/1.0')
-                ->send($method, $path, $options);
+            $response = $request->send($method, $path, $options);
         } catch (ConnectionException $exception) {
             throw ApiException::transport($exception);
         }

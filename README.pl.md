@@ -93,6 +93,36 @@ Każde zdarzenie jest sprawdzane podpisem HMAC-SHA256 z nagłówka `X-Infakt-Sig
 wywołują `WebhookReceived` oraz, zależnie od nazwy, `InvoicePaid`, `KsefInvoiceAccepted` lub `KsefInvoiceRejected`.
 inFakt ponawia niedostarczone zdarzenia z tym samym `uuid`, więc listenery muszą być idempotentne.
 
+## Testy w aplikacji
+
+`Infakt::fake()` podmienia odpowiedzi inFakt na przygotowane, więc w testach działa prawdziwy klient, odpytywanie
+zadań i obiekty danych, bez połączenia z siecią. Asercje widzą tylko zapytania wysłane do inFakt.
+
+```php
+use Beziworld\Infakt\Facades\Infakt;
+
+Infakt::fake();                                                        // faktura, zadanie zakończone, KSeF przyjął, PDF, XML
+Infakt::fake(['ksef2/documents/*/status.json' => ['status' => 'error', 'status_description' => 'Odrzucona']]);
+
+Infakt::assertInvoiceCreated(fn (array $faktura) => $faktura['client_tax_code'] === '5261040828');
+Infakt::assertCorrectionCreated();
+Infakt::assertSentToKsef($uuid);
+Infakt::assertSentCount(3);
+Infakt::assertNothingSent();
+```
+
+## Niezawodność i diagnostyka
+
+- **Ponawianie:** błędy połączenia, HTTP 429 i 5xx są ponawiane z rosnącym opóźnieniem tylko dla zapytań
+  odczytujących (dokumenty, listy, PDF i XML, status zadań i KSeF) (`INFAKT_RETRY_ATTEMPTS=3`,
+  `INFAKT_RETRY_SLEEP=200` ms, `1` wyłącza). Tworzenie dokumentów, wysyłka e-mail, oznaczanie płatności i wysyłka
+  do KSeF nigdy nie są ponawiane: API nie ma klucza idempotencji, więc ponowienie mogłoby je zdublować.
+- **Logi:** `INFAKT_LOG_CHANNEL` wskazuje kanał logów, do którego trafia metoda, URL, status i czas każdego
+  zapytania. Treść, nagłówki i klucz API nigdy nie są logowane.
+- **Sprawdzenie połączenia:** `php artisan infakt:ping` weryfikuje klucz API zapytaniem tylko do odczytu.
+- **About:** `php artisan about` pokazuje środowisko, obecność klucza API i sekretu webhooków, trasę webhooków
+  i kanał logów.
+
 ## Autor
 
 Pakiet tworzy i rozwija **Kamil Ćwiertnia**, [beziworld.eu](https://beziworld.eu), [biuro@beziworld.eu](mailto:biuro@beziworld.eu).

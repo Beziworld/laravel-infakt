@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Beziworld\Infakt\Facades;
 
 use Beziworld\Infakt\InfaktClient;
+use Beziworld\Infakt\Testing\InfaktFake;
+use Closure;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Facade;
 
 /**
@@ -35,8 +38,71 @@ use Illuminate\Support\Facades\Facade;
  */
 final class Infakt extends Facade
 {
+    /**
+     * Replaces inFakt HTTP responses with canned ones for the current test.
+     *
+     * @param array<string, mixed> $responses Overrides keyed by an API path pattern, see InfaktFake::fake().
+     */
+    public static function fake(array $responses = []): InfaktFake
+    {
+        /** @var array<string, array<array-key, mixed>|string|\GuzzleHttp\Promise\PromiseInterface|\Illuminate\Http\Client\Response|(Closure(\Illuminate\Http\Client\Request): mixed)> $responses */
+        return self::testDouble()->fake($responses);
+    }
+
+    /**
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     */
+    public static function assertSent(?Closure $callback = null): void
+    {
+        self::testDouble()->assertSent($callback);
+    }
+
+    /**
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     */
+    public static function assertNotSent(?Closure $callback = null): void
+    {
+        self::testDouble()->assertNotSent($callback);
+    }
+
+    public static function assertSentCount(int $count): void
+    {
+        self::testDouble()->assertSentCount($count);
+    }
+
+    public static function assertNothingSent(): void
+    {
+        self::testDouble()->assertNothingSent();
+    }
+
+    /**
+     * @param (Closure(array<array-key, mixed>): bool)|null $callback
+     */
+    public static function assertInvoiceCreated(?Closure $callback = null): void
+    {
+        self::testDouble()->assertInvoiceCreated($callback);
+    }
+
+    /**
+     * @param (Closure(array<array-key, mixed>): bool)|null $callback
+     */
+    public static function assertCorrectionCreated(?Closure $callback = null): void
+    {
+        self::testDouble()->assertCorrectionCreated($callback);
+    }
+
+    public static function assertSentToKsef(?string $uuid = null): void
+    {
+        self::testDouble()->assertSentToKsef($uuid);
+    }
+
     protected static function getFacadeAccessor(): string
     {
         return InfaktClient::class;
+    }
+
+    private static function testDouble(): InfaktFake
+    {
+        return new InfaktFake(static::getFacadeApplication()?->make(HttpFactory::class) ?? new HttpFactory());
     }
 }

@@ -143,6 +143,40 @@ Event::listen(KsefInvoiceAccepted::class, function (KsefInvoiceAccepted $e) {
 });
 ```
 
+## Testing your application
+
+`Infakt::fake()` replaces inFakt responses with canned ones, so the real client, task polling and data objects run
+in your tests without network access. Assertions see only requests sent to inFakt.
+
+```php
+use Beziworld\Infakt\Facades\Infakt;
+
+Infakt::fake();                                                        // invoice, task done, KSeF accepted, PDF, XML
+Infakt::fake(['ksef2/documents/*/status.json' => ['status' => 'error', 'status_description' => 'Rejected']]);
+
+$this->post('/orders/1/invoice');
+
+Infakt::assertInvoiceCreated(fn (array $invoice) => $invoice['client_tax_code'] === '5261040828');
+Infakt::assertCorrectionCreated(fn (array $correction) => $correction['correction_reason'] === 'other');
+Infakt::assertSentToKsef();                       // any submission, including send_to_ksef on creation
+Infakt::assertSentToKsef($uuid);                  // submission of an existing invoice
+Infakt::assertSent(fn (Illuminate\Http\Client\Request $request) => $request->method() === 'GET');
+Infakt::assertSentCount(3);
+Infakt::assertNothingSent();
+```
+
+## Reliability and diagnostics
+
+- **Retries:** connection errors, HTTP 429 and 5xx responses of read-only requests (documents, lists, PDF and XML,
+  task and KSeF status checks) are retried with an exponential delay (`INFAKT_RETRY_ATTEMPTS=3`,
+  `INFAKT_RETRY_SLEEP=200` ms, `1` disables it). Creating documents, sending e-mails, marking as paid and
+  submitting to KSeF are never retried: the API has no idempotency key, so a repeat could duplicate them.
+- **Logging:** set `INFAKT_LOG_CHANNEL` to a log channel to record the method, URL, status and duration of every
+  request. Bodies, headers and the API key are never logged.
+- **Health check:** `php artisan infakt:ping` verifies the API key with a read-only request for one invoice.
+- **About:** `php artisan about` shows the environment, whether the API key and webhook secret are set, the
+  webhook route and the log channel.
+
 ## Exceptions
 
 `ApiException` (`errors()` with field messages, `httpStatus()`, `isRateLimited()` for HTTP 429/503) and

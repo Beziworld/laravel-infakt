@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   FA XML (`ksefXml()`) and connection check (`ksefConnected()`).
 - Signed webhook route with `WebhookReceived`, `InvoicePaid`, `KsefInvoiceAccepted` and `KsefInvoiceRejected` events.
 - `invoicesIssuedBetween()` and payment fields (`paidPrice`, `paidDate`) on invoices.
+- `Infakt::fake()` with `assertSent()`, `assertNotSent()`, `assertSentCount()`, `assertNothingSent()`,
+  `assertInvoiceCreated()`, `assertCorrectionCreated()` and `assertSentToKsef()` for application tests.
+- Retries of connection errors, HTTP 429 and 5xx responses of read-only requests with an exponential delay
+  (`infakt.retry`); creating documents, e-mails, payments and KSeF submissions are never retried.
+- Optional request logging to a log channel without bodies or credentials (`infakt.log.channel`).
+- `infakt:ping` command and an inFakt section in `php artisan about`.
 
 ### Fixed
 

@@ -139,6 +139,7 @@ it('manages clients', function (): void {
 });
 
 it('maps api errors', function (): void {
+    config()->set('infakt.retry.attempts', 1);
     Http::fake(['*' => Http::sequence()
         ->push(['error' => 'Klucz API który podałeś jest nieprawidłowy.'], 401)
         ->push('', 429),
